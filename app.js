@@ -397,7 +397,7 @@ if (window.top !== window.self) {
     spearman(D);
     cramer(D);
     profils(D, P, COULEURS);
-    impact(D, pop, climat);
+    impact(D, pop, climat, COULEURS);
     simulateur(D, pop);
     etVous(D, COULEURS, pop, climat);
     methode(D);
@@ -1186,7 +1186,7 @@ if (window.top !== window.self) {
       const el = $('#graphique-bulles');
       const H = Math.round(borne(largeur * 0.62, 240, 320)), m = { h: 18, d: 16, b: 40, g: 44 };
       const lp = largeur - m.g - m.d, hp = H - m.h - m.b;
-      const xMax = 25, yMin = 40, yMax = 115;
+      const xMax = 30, yMin = 40, yMax = 135;
       const x = v => m.g + v / xMax * lp, y = v => m.h + hp - (v - yMin) / (yMax - yMin) * hp;
       const k = Math.min(54, largeur / 11);
       const svg = svgRacine(largeur, H, 'Pièces achetées par an et garde-robe des cinq profils.');
@@ -1195,7 +1195,7 @@ if (window.top !== window.self) {
         s('line', { x1: x(t), x2: x(t), y1: m.h, y2: m.h + hp }, grille);
         s('text', { x: x(t), y: H - 22, 'text-anchor': 'middle', texte: t }, svg);
       }
-      for (let t = 40; t <= 110; t += 20) {
+      for (let t = 40; t <= 120; t += 20) {
         s('line', { x1: m.g, x2: largeur - m.d, y1: y(t), y2: y(t) }, grille);
         s('text', { x: m.g - 8, y: y(t) + 4, 'text-anchor': 'end', texte: t }, svg);
       }
@@ -1208,9 +1208,10 @@ if (window.top !== window.self) {
         if (p.id === choisi) cercle.style.stroke = 'var(--encre)';
         const ic = D.bootstrap[p.id];
         s('path', { classe: 'ic', d: `M${x(ic.flux_ic[0])},${cy}H${x(ic.flux_ic[1])}M${cx},${y(ic.garde_robe_ic[0])}V${y(ic.garde_robe_ic[1])}` }, g);
-        // Les deux premiers profils (les moins acheteurs) ont la place à droite, les autres à gauche.
-        const gauche = p.ordre > 2 && cx - r - 8 > m.g + 60;
-        s('text', { classe: 'bulle-texte', x: gauche ? cx - r - 7 : cx + r + 7, y: cy + 4, 'text-anchor': gauche ? 'end' : 'start', texte: p.profil }, g);
+        // Nom à droite (2e et 4e profils), à gauche (dernier) ou au-dessus : les bulles voisines ne cachent pas les noms.
+        const place = p.ordre === D.profils.length ? 'gauche' : p.ordre % 2 ? 'haut' : 'droite';
+        s('text', { classe: 'bulle-texte', x: { gauche: cx - r - 7, droite: cx + r + 7, haut: cx }[place], y: place === 'haut' ? cy - r - 8 : cy + 4,
+          'text-anchor': { gauche: 'end', droite: 'start', haut: 'middle' }[place], texte: p.profil }, g);
         g.addEventListener('click', () => choisir(p.id));
         g.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choisir(p.id); } });
         infobulle(g, () => [p.profil, `${nb(p.flux_moyenne)} pièces par an ; ${nb(p.garde_robe)} en garde-robe ; ${pct(p.poids_pct)} des Français`]);
@@ -1243,7 +1244,7 @@ if (window.top !== window.self) {
         valeur.textContent = pct(c[choisi]);
       });
     }
-    segments($('#choix-composition'), dims.map(d => [d, d === 'Catégorie socioprofessionnelle' ? 'CSP' : d === 'Taille de la commune' ? 'Commune' : d]), dimension,
+    segments($('#choix-composition'), dims.map(d => [d, ({ 'Catégorie socioprofessionnelle': 'CSP', 'Aisance budgétaire': 'Budget', "Taille de l'agglomération": 'Commune' })[d] || d]), dimension,
       d => { dimension = d; construireComposition(); });
     construireComposition();
     choisir(choisi, true);
@@ -1261,33 +1262,30 @@ if (window.top !== window.self) {
         return seg;
       }));
       return h('div', { classe: 'sensibilite-ligne' + (retenu ? ' retenu' : '') },
-        h('div', { classe: 'barre-nom' }, h('b', { texte: `${k.K} groupes` + (retenu ? ' (retenu)' : '') }), h('span', { texte: `accord : ${nb(k.ari_vs_5, 2)}` })), barre);
+        h('div', { classe: 'barre-nom' }, h('b', { texte: `${k.K} groupes` + (retenu ? ' (retenu)' : '') }), h('span', { texte: `stabilité : ${nb(k.stabilite, 2)}` })), barre);
     }));
   }
 
   /* --------------------------------------------------------------- impact */
-  const NOMS_SCENARIOS = { sobre: 'Sobre', median: 'Médian', intensif: 'Intensif', population: 'Ensemble' };
-  const COULEURS_SCENARIOS = { sobre: 'var(--p3)', median: 'var(--p1)', intensif: 'var(--garance)' };
-
-  function impact(D, pop, climat) {
+  function impact(D, pop, climat, COULEURS) {
     const piecesLimite = 365 / climat;
     const penderie = creerPenderie($('#penderie-impact'), { capacite: Math.ceil(pop.portees) + 3, hauteur: 92, graine: 145 });
     quandPremiereVisite('impact', () => prochaineImage(() => penderie.maj(
       { portees: pop.portees, dormantes: 0, colorier: i => (i < Math.round(piecesLimite) ? '#fff' : 'rgba(255,255,255,.28)') }, { animer: true })));
 
-    const noms = Object.fromEntries(D.profils.map(p => [p.id, p.profil]));
-    const p = v => v / 25 * 100 + '%';
-    $('#scenarios').replaceChildren(...D.scenarios.filter(sc => sc.scenario !== 'population').map(sc => {
-      const portees = sc.garde_robe - sc.dormant, jours = 365 / portees;
+    const echelle = Math.ceil(Math.max(...D.scenarios.map(sc => sc.flux_max)) / 5) * 5;
+    const p = v => v / echelle * 100 + '%';
+    $('#scenarios').replaceChildren(...D.scenarios.map((sc, i) => {
+      const portees = sc.portees, jours = 365 / portees;
       const ligne = (dt, dd) => h('div', {}, h('dt', { texte: dt }), h('dd', { texte: dd }));
-      return h('article', { classe: 'carte scenario l-4', vars: { '--c': COULEURS_SCENARIOS[sc.scenario] } },
+      return h('article', { classe: 'carte scenario ' + (i < 3 ? 'l-4' : 'l-6'), vars: { '--c': COULEURS[sc.scenario], '--sur-c': surCouleur(COULEURS[sc.scenario]) } },
         h('div', { classe: 'carte-tete' }, h('span', { classe: 'pastille-ico' }, ico(sc.icone)),
-          h('h2', {}, h('span', { texte: NOMS_SCENARIOS[sc.scenario] }), h('span', { classe: 'sous', texte: `${pct(sc.poids_pct)} de la population` }))),
+          h('h2', {}, h('span', { texte: sc.nom }), h('span', { classe: 'sous', texte: `${pct(sc.poids_pct)} de la population` }))),
         h('p', { classe: 'flux-grand' }, h('span', { classe: 'compte', texte: nb(sc.flux_moyenne) }), h('small', { texte: 'pièces achetées / an' })),
         h('div', { classe: 'fourchette', 'aria-hidden': 'true' },
-          h('i', { vars: { '--de': p(sc.flux_min), '--l': (sc.flux_max - sc.flux_min) / 25 * 100 + '%' } }),
+          h('i', { vars: { '--de': p(sc.flux_min), '--l': (sc.flux_max - sc.flux_min) / echelle * 100 + '%' } }),
           h('u', { vars: { '--x': p(pop.flux) } }), h('b', { vars: { '--m': p(sc.flux_moyenne) } })),
-        h('p', { classe: 'part', texte: `De ${nb(sc.flux_min)} à ${nb(sc.flux_max)} ; ${sc.profils.map(id => noms[id]).join(' et ')}` }),
+        h('p', { classe: 'part', texte: `De ${nb(sc.flux_min)} à ${nb(sc.flux_max)} selon la lecture des tranches` }),
         h('dl', {},
           ligne('Garde-robe', `${nb(sc.garde_robe)} pièces`),
           ligne('Pièces portées', `${nb(portees)}`),
@@ -1355,9 +1353,10 @@ if (window.top !== window.self) {
       remplissageCurseur(curseurSimult);
     }
 
-    const portees = sc => Math.round((sc.garde_robe - sc.dormant) * 2) / 2;
-    const choixScenario = segments($('#choix-scenario-aesa'), D.scenarios.map(sc => [sc.scenario, NOMS_SCENARIOS[sc.scenario]]), 'population', cle => {
-      etat.pieces = portees(D.scenarios.find(sc => sc.scenario === cle));
+    const departs = [...D.scenarios, { scenario: 'population', nom: 'Ensemble', portees: pop.portees }];
+    const portees = sc => Math.round(sc.portees * 2) / 2;
+    const choixScenario = segments($('#choix-scenario-aesa'), departs.map(sc => [sc.scenario, sc.nom]), 'population', cle => {
+      etat.pieces = portees(departs.find(sc => sc.scenario === cle));
       curseurPieces.value = etat.pieces;
       calculer();
     });
@@ -1366,7 +1365,7 @@ if (window.top !== window.self) {
     curseurSimult.value = etat.simultanees;
     curseurPieces.addEventListener('input', () => {
       etat.pieces = Number(curseurPieces.value);
-      const proche = D.scenarios.find(sc => portees(sc) === etat.pieces);
+      const proche = departs.find(sc => portees(sc) === etat.pieces);
       choixScenario.choisir(proche ? proche.scenario : null);
       calculer();
     });
@@ -1377,13 +1376,13 @@ if (window.top !== window.self) {
   /* ----------------------------------------------------------- et vous ? */
   function etVous(D, COULEURS, pop, climat) {
     const champs = ['achats', 'garde-robe', 'budget', 'occasion'].map(n => [n, $('#vous-' + n), $(`#vous-${n}-sortie`)]);
-    let fastFashion = false;
+    let fastFashion = false, frequence = 3;
     const penderie = creerPenderie($('#penderie-vous'), { capacite: 160, hauteur: 84, graine: 99 });
     const partPortee = pop.portees / pop.garde_robe;
     const ind = cle => D.indicateurs.find(i => i.cle === cle);
     // Échelles : écart P10–P90 / 2,56, soit l'équivalent d'un écart-type pour une loi normale.
     const echelle = cle => (ind(cle).p90 - ind(cle).p10) / 2.56;
-    const ECH = { flux: echelle('Q25_RT'), garde_robe: echelle('STOCK_COMP'), budget: (Math.log1p(ind('Q24R').p90) - Math.log1p(ind('Q24R').p10)) / 2.56, occasion: 20 };
+    const ECH = { flux: echelle('Q25_RT'), garde_robe: echelle('STOCK_COMP'), budget: (Math.log1p(ind('Q24R').p90) - Math.log1p(ind('Q24R').p10)) / 2.56, occasion: 40 };
     const heros = $('#vous-resultat');
 
     function rang(achats) {
@@ -1408,7 +1407,8 @@ if (window.top !== window.self) {
           + 0.8 * ((gr - p.garde_robe) / ECH.garde_robe) ** 2
           + ((Math.log1p(budget) - Math.log1p(p.budget_mediane)) / ECH.budget) ** 2
           + ((occasion - p.pct_occasion) / ECH.occasion) ** 2
-          + 1.5 * ((fastFashion ? 1 : 0) - (p.cible_question_enseignes ? 1 : 0)) ** 2;
+          + 1.5 * ((fastFashion ? 1 : 0) - p.pct_uff / 100) ** 2
+          + 2 * (1 - p.frequences[frequence] / 100) ** 2;
         if (!meilleur || d < meilleur.d) meilleur = { p, d };
       }
       const p = meilleur.p;
@@ -1424,6 +1424,7 @@ if (window.top !== window.self) {
     }
     champs.forEach(([, c]) => c.addEventListener('input', calculer));
     segments($('#vous-fast-fashion'), [[false, 'Non'], [true, 'Oui']], false, v => { fastFashion = v; calculer(); });
+    segments($('#vous-frequence'), D.frequences.map((nom, i) => [i, nom]), frequence, v => { frequence = v; calculer(); });
     calculer();
   }
 
