@@ -1,5 +1,6 @@
 /* Textile & AESA – application du tableau de bord « Consommation textile et AESA ».
-   1. Le sas déchiffre le contenu (PBKDF2 + AES-GCM avec Web Crypto, rien n'est envoyé).
+   1. Le sas ouvre le contenu : version chiffrée (PBKDF2 + AES-GCM avec Web Crypto, rien n'est envoyé)
+      ou version « app » (compte Supabase, le contenu n'est envoyé qu'aux personnes invitées).
    2. Une page par thème, choisie par l'ancre de l'adresse (#achats, #profils…).
    3. Graphiques dessinés à la main : SVG pour les courbes, barres HTML animées par transform.
    Ce fichier ne contient aucun résultat : les chiffres arrivent dans le paquet chiffré. */
@@ -16,6 +17,9 @@ if (window.top !== window.self) {
   const $$ = (sel, racine = document) => [...racine.querySelectorAll(sel)];
   const NS = 'http://www.w3.org/2000/svg';
   const CLE_SESSION = 'textile-aesa-cle';
+  let clientSupabase = null;  // version « app » seulement
+  const COMPTE_GENERAL = 'acces@textile-aesa.app';  // compte partagé de l'accès général (sans boîte mail)
+  const CLE_STOCKAGE = 'textile-aesa-session';      // session Supabase gardée sur cet appareil
   const racine = document.documentElement;
 
   try {
@@ -374,7 +378,7 @@ if (window.top !== window.self) {
     const flux = indicateur('Q25_RT');
     const pop = {
       flux: flux.moyenne, garde_robe: indicateur('STOCK_COMP').moyenne,
-      portees: indicateur('TOT_PORT').moyenne, dormant: indicateur('TOT_STOCK').moyenne,
+      portees: indicateur('TOT_PORT').moyenne,
     };
     const climat = D.aesa.categories.find(c => c.cle === 'climat').jours_limite;
 
@@ -386,8 +390,10 @@ if (window.top !== window.self) {
     intervalles(D, 'garde_robe', $('#intervalles-garde-robe'));
     groupes(D, pop, 'flux', $('#dimensions-achats'), $('#groupes-achats'));
     groupes(D, pop, 'garde_robe', $('#dimensions-garde-robe'), $('#groupes-garde-robe'));
-    gardeRobe(pop);
-    foret(D);
+    sexeAge(D, 'flux');
+    sexeAge(D, 'stock');
+    facteurs(D);
+    sansSignales(D);
     spearman(D);
     cramer(D);
     profils(D, P, COULEURS);
@@ -507,7 +513,13 @@ if (window.top !== window.self) {
     });
     $('#bouton-verrou').addEventListener('click', () => {
       try { sessionStorage.removeItem(CLE_SESSION); } catch (e) { /* rien à effacer */ }
-      location.replace(location.pathname);
+      const recharger = () => location.replace(location.pathname);
+      // Version « app » : on ferme la session de cet appareil seulement.
+      if (!clientSupabase) return recharger();
+      // On efface d'abord la session de cet appareil : même hors ligne, le cadenas doit fermer l'accès.
+      try { localStorage.removeItem(CLE_STOCKAGE); } catch (e) { /* stockage indisponible */ }
+      Promise.race([clientSupabase.auth.signOut({ scope: 'local' }).catch(() => {}),
+        new Promise(r => setTimeout(r, 1500))]).finally(recharger);
     });
     loupe($('.rail'), { horizontal: false, portee: 78, gain: .42, decalage: 9 });
     loupe($('.nav-pilule'), { horizontal: true, portee: 130, gain: .22 });
@@ -839,7 +851,6 @@ if (window.top !== window.self) {
       classe: c.debut <= flux.mediane && flux.mediane < (c.fin ?? Infinity) ? 'mediane' : null,
       vars: { '--h': c.pct / max * 100 + '%', '--i': i },
     })));
-    $('#jauge-apercu > i').style.setProperty('--v', pop.portees / pop.garde_robe);
 
     $('#reperes').replaceChildren(...D.reperes.map(r => h('li', {},
       h('span', { classe: 'pastille-ico' }, ico(r.icone)),
@@ -849,26 +860,50 @@ if (window.top !== window.self) {
     $('#barre-profils').replaceChildren(...D.profils.map((p, i) => h('i', { vars: { '--part': p.poids_pct, '--c': COULEURS[p.id], '--sur-c': surCouleur(COULEURS[p.id]), '--i': i } }, ico(p.icone))));
     $('#legende-profils').replaceChildren(...D.profils.map(p => h('span', {}, h('i', { vars: { '--c': COULEURS[p.id] } }), p.profil, h('b', { texte: pct(p.poids_pct) }))));
 
+    // Seuls le stock et le flux sont retenus (réunion du 20/11) : la penderie montre la garde-robe déclarée,
+    // et les pièces achetées dans l'année prennent la couleur garance.
+    const total = Math.round(pop.garde_robe), achetees = Math.round(pop.flux);
     const penderie = creerPenderie($('#penderie-apercu'), {
       capacite: Math.ceil(pop.garde_robe) + 6, hauteur: 205, graine: 2024,
-      notes: { portees: () => `${nb(pop.portees)} portées couramment`, dormantes: () => `${nb(pop.dormant)} ne sont plus portées` },
+      notes: { portees: () => `${nb(pop.flux)} achetées dans l’année`, dormantes: () => `${nb(pop.garde_robe - pop.flux)} déjà dans la penderie` },
     });
-    const total = Math.round(pop.garde_robe);
-    // Un seul moment chorégraphié : les pièces se suspendent, puis la moitié s'éteint.
+    // Un seul moment chorégraphié : les pièces se suspendent, puis celles de l'année s'allument.
     quandPremiereVisite('apercu', () => prochaineImage(() => {
       penderie.maj({ portees: total, dormantes: 0 }, { animer: true });
       apres(1150, () => {
-        penderie.maj({ portees: pop.portees, dormantes: total - Math.round(pop.portees) }, { animer: true, sens: -1 });
+        penderie.maj({ portees: achetees, dormantes: total - achetees, colorier: (i, st) => (st === 'portee' ? 'var(--garance)' : null) }, { animer: true, sens: -1 });
         apres(700, () => penderie.montrerNotes());
       });
     }));
   }
 
-  function gardeRobe(pop) {
-    $('#jauge-garde-robe > i').style.setProperty('--v', pop.portees / pop.garde_robe);
-    const penderie = creerPenderie($('#penderie-garde-robe'), { capacite: Math.ceil(pop.garde_robe) + 4, hauteur: 130, graine: 78 });
-    quandPremiereVisite('garde-robe', () => prochaineImage(() =>
-      penderie.maj({ portees: pop.portees, dormantes: Math.round(pop.garde_robe) - Math.round(pop.portees) }, { animer: true })));
+  /* ----------------------------------------------------- sexe × âge (tâche 2) */
+  const COULEURS_SEXE = { Hommes: 'var(--p1)', Femmes: 'var(--garance)' };
+
+  function sexeAge(D, grandeur) {
+    const el = $('#sexe-age-' + grandeur), lignes = D.tache2.sexe_age;
+    const unite = grandeur === 'flux' ? 'pièces achetées par an' : 'pièces dans la garde-robe';
+    $('#legende-sexe-age-' + grandeur).replaceChildren(...Object.entries(COULEURS_SEXE).map(([sexe, c]) =>
+      h('span', {}, h('i', { vars: { '--c': c } }), sexe)));
+    const max = Math.ceil(Math.max(...lignes.map(r => r[grandeur + '_max'])) * 1.15 / 10) * 10;
+    const p = v => v / max * 100 + '%';
+    const ages = [...new Set(lignes.map(r => r.age))];
+    const rangees = ages.map(age => {
+      const piste = h('div', { classe: 'barre-piste sexe-age-piste' }, ...lignes.filter(r => r.age === age).map(r => {
+        const de = r[grandeur + '_min'], centre = r[grandeur + '_centre'], a = r[grandeur + '_max'];
+        return h('div', { classe: 'sexe-age-rang ' + (r.sexe === 'Femmes' ? 'f' : 'h'), vars: { '--c': COULEURS_SEXE[r.sexe] } },
+          h('i', { classe: 'fourchette-seg', vars: { '--de': p(de), '--l': (a - de) / max * 100 + '%' } }),
+          h('b', { classe: 'fourchette-pt', vars: { '--x': p(centre) } }),
+          h('span', { classe: 'fourchette-val', vars: { '--x': p(a) }, texte: nb(centre) }));
+      }));
+      infobulle(piste, () => [age, ...lignes.filter(r => r.age === age).map(r =>
+        `${r.sexe} : ${nb(r[grandeur + '_centre'])} ${unite} (de ${nb(r[grandeur + '_min'])} à ${nb(r[grandeur + '_max'])} ; n = ${nb(r.n, 0)})`)]);
+      return h('div', { classe: 'barre-ligne' }, h('div', { classe: 'barre-nom', texte: age }), piste);
+    });
+    const pasAxe = max <= 40 ? 10 : max <= 100 ? 20 : 25;
+    const graduations = [];
+    for (let t = 0; t <= max; t += pasAxe) graduations.push(h('span', { vars: { '--x': p(t) }, texte: nb(t, 0) }));
+    el.replaceChildren(...rangees, h('div', { classe: 'barre-ligne axe-ligne', 'aria-hidden': 'true' }, h('div'), h('div', { classe: 'axe-graduations' }, graduations)));
   }
 
   /* ---------------------------------------------- distribution des achats */
@@ -982,14 +1017,17 @@ if (window.top !== window.self) {
     afficher(dimensions[0], false);
   }
 
-  /* ------------------------------------------------- effets (régression) */
-  function foret(D) {
+  /* ------------------------------- effets (régression de Poisson, tâche 2) */
+  const NOMS_GRANDEURS = { flux: 'Achats (flux)', stock: 'Garde-robe (stock)' };
+  const UNITES_GRANDEURS = { flux: 'de pièces achetées', stock: 'de pièces en garde-robe' };
+
+  function facteurs(D) {
     const el = $('#graphique-foret');
     $('#legende-foret').replaceChildren(
       h('span', {}, h('i', { classe: 'rond plein' }), 'écart net'),
       h('span', {}, h('i', { classe: 'rond' }), 'écart incertain (l\'intervalle croise 0)'));
-    function afficher(modele) {
-      const lignes = D.regression[modele];
+    function afficher(grandeur) {
+      const lignes = D.tache2.poisson[grandeur];
       const lim = Math.ceil(Math.max(...lignes.map(r => Math.max(Math.abs(r.ic_bas), Math.abs(r.ic_haut)))) / 10) * 10;
       const pos = v => (v + lim) / (2 * lim) * 100;
       const blocs = [];
@@ -1008,14 +1046,46 @@ if (window.top !== window.self) {
           h('b', { classe: 'foret-point', vars: { '--x': pos(r.effet_pct) + '%' } }),
           h('span', { classe: 'foret-val ' + cote, vars: { '--x': pos(cote === 'droite' ? r.ic_haut : r.ic_bas) + '%' }, texte: signe(r.effet_pct) + ESP + '%' }));
         infobulle(piste, () => [`${r.modalite} (référence : ${r.reference})`,
-          `${signe(r.effet_pct)} % de pièces achetées ; intervalle de confiance de ${signe(r.ic_bas)} à ${signe(r.ic_haut)} %`]);
+          `${signe(r.effet_pct)} % ${UNITES_GRANDEURS[grandeur]} (rapport de taux ×${nb(r.rapport, 2)}) ; intervalle de confiance de ${signe(r.ic_bas)} à ${signe(r.ic_haut)} % ; n = ${nb(r.n, 0)}`]);
         blocs.push(h('div', { classe: 'barre-ligne' }, h('div', { classe: 'barre-nom', texte: r.modalite }), piste));
       }
       const axe = h('div', { classe: 'axe-graduations' }, [-lim, -lim / 2, 0, lim / 2, lim].map(v => h('span', { vars: { '--x': pos(v) + '%' }, texte: signe(v, 0) + ESP + '%' })));
       el.replaceChildren(...blocs, h('div', { classe: 'barre-ligne axe-ligne', 'aria-hidden': 'true' }, h('div'), axe));
+      importance(grandeur);
     }
-    segments($('#choix-modele'), [['socio', 'Profil socio-démographique'], ['complet', 'Avec les pratiques']], 'socio', afficher);
-    afficher('socio');
+
+    // Importance de chaque variable : déviance expliquée perdue quand on la retire du modèle.
+    function importance(grandeur) {
+      const lignes = [...D.tache2.importance].sort((a, b) => a[grandeur + '_rang'] - b[grandeur + '_rang']);
+      const max = Math.max(...D.tache2.importance.flatMap(r => [r.flux_points, r.stock_points]));
+      $('#graphique-importance').replaceChildren(...lignes.map(r => {
+        const v = r[grandeur + '_points'];
+        const piste = h('div', { classe: 'barre-piste' },
+          h('i', { classe: 'barre-remplie', vars: { '--v': v / max * 0.82 } }),
+          h('span', { classe: 'barre-valeur', vars: { '--fin': v / max * 82 + '%' }, texte: nb(v, 1) + ' pt' }));
+        infobulle(piste, () => [`${r[grandeur + '_rang']}. ${r.variable}`, `${nb(v, 2)} point(s) de déviance expliquée perdus sans cette variable (${NOMS_GRANDEURS[grandeur].toLowerCase()})`]);
+        return h('div', { classe: 'barre-ligne' }, h('div', { classe: 'barre-nom', texte: r.variable }), piste);
+      }));
+    }
+    segments($('#choix-grandeur'), Object.entries(NOMS_GRANDEURS), 'flux', afficher);
+    afficher('flux');
+  }
+
+  /* ------------------------------------- contrôle sans les répondants signalés */
+  function sansSignales(D) {
+    const S = D.tache2.sans_signales;
+    const garder = ['Moyenne (valeur centrale)', 'Moyenne – Hommes', 'Moyenne – Femmes'];
+    const lignes = S.lignes.filter(r => garder.includes(r.statistique));
+    const max = Math.max(...lignes.map(r => Math.max(r.tous, r.sans)));
+    const nom = r => `${r.indicateur === 'Flux' ? 'Achats' : 'Garde-robe'}${r.statistique === garder[0] ? '' : ', ' + r.statistique.split(' – ')[1].toLowerCase()}`;
+    $('#graphique-signales').replaceChildren(...lignes.map(r => {
+      const piste = h('div', { classe: 'barre-piste' },
+        h('i', { classe: 'barre-remplie', vars: { '--v': r.sans / max * 0.8 } }),
+        h('i', { classe: 'barre-ref', vars: { '--x': r.tous / max * 80 + '%' } }),
+        h('span', { classe: 'barre-valeur', vars: { '--fin': Math.max(r.sans, r.tous) / max * 80 + '%' }, texte: `${nb(r.tous)} → ${nb(r.sans)}` }));
+      infobulle(piste, () => [nom(r), `${nb(r.tous)} avec tous les répondants, ${nb(r.sans)} sans les signalés (n = ${nb(S.n, 0)})`]);
+      return h('div', { classe: 'barre-ligne' }, h('div', { classe: 'barre-nom', texte: nom(r) }), piste);
+    }));
   }
 
   /* ------------------------------------------------------ Spearman */
@@ -1095,16 +1165,18 @@ if (window.top !== window.self) {
       const mesure = (dt, valeur, petit) => h('div', {}, h('dt', { texte: dt }), h('dd', {}, h('span', { classe: 'compte', texte: valeur }), petit ? h('small', { texte: petit }) : null));
       $('#profil-mesures').replaceChildren(
         mesure('Achats par an', nb(p.flux_moyenne), `de ${nb(p.flux_min)} à ${nb(p.flux_max)} ; IC ${nb(ic.flux_ic[0])}–${nb(ic.flux_ic[1])}`),
-        mesure('Garde-robe', nb(p.garde_robe), `dont ${nb(p.dormant)} qui dorment`),
+        mesure('Garde-robe', nb(p.garde_robe), 'pièces déclarées'),
         mesure('Budget médian', euros(p.budget_mediane), `moyenne ${euros(p.budget_moyenne)}`),
-        mesure('Occasion', pct(p.pct_occasion), `résidence ${nb(p.duree_ans)} ans`));
+        mesure('Occasion', pct(p.pct_occasion), 'des pièces achetées'));
       if (!premier) $$('#profil-mesures .compte').forEach(c => compter(c, 600));
-      penderie.maj({ portees: p.portees, dormantes: Math.round(p.garde_robe) - Math.round(p.portees), colorier: (i, st) => (st === 'portee' ? '#fff' : null) },
+      // Flux et stock seulement : les pièces achetées dans l'année en blanc, le reste de la garde-robe en transparence.
+      const achetees = Math.round(p.flux_moyenne);
+      penderie.maj({ portees: achetees, dormantes: Math.round(p.garde_robe) - achetees, colorier: (i, st) => (st === 'portee' ? '#fff' : null) },
         { animer: !premier, sens: ancien && p.garde_robe < ancien.garde_robe ? -1 : 1 });
-      $('#penderie-profil').setAttribute('aria-label', `Penderie du profil ${p.profil} : ${nb(p.portees)} pièces portées et ${nb(p.dormant)} dormantes.`);
+      $('#penderie-profil').setAttribute('aria-label', `Penderie du profil ${p.profil} : ${nb(p.garde_robe)} pièces, dont ${nb(p.flux_moyenne)} achetées dans l’année.`);
       $('#penderie-profil-legende').replaceChildren(
-        h('span', {}, h('i', { classe: 'pastille', vars: { background: '#fff' } }), `${nb(p.portees)} portées`),
-        h('span', {}, h('i', { classe: 'pastille', vars: { background: 'rgba(255,255,255,.3)' } }), `${nb(p.dormant)} dorment`));
+        h('span', {}, h('i', { classe: 'pastille', vars: { background: '#fff' } }), `${nb(p.flux_moyenne)} achetées dans l’année`),
+        h('span', {}, h('i', { classe: 'pastille', vars: { background: 'rgba(255,255,255,.3)' } }), `${nb(p.garde_robe - p.flux_moyenne)} déjà dans la penderie`));
       $('#composition-sous-titre').textContent = `« ${p.profil} » comparé à l'ensemble`;
       dessinerBulles();
       majComposition();
@@ -1176,8 +1248,8 @@ if (window.top !== window.self) {
     construireComposition();
     choisir(choisi, true);
 
-    tableau($('#table-profils'), ['Profil', 'Part (%)', 'n', 'Achats min', 'Achats moyenne', 'Achats max', 'Garde-robe', 'Dormantes', 'Budget médian (€)', 'Occasion (%)', 'Durée (ans)'],
-      D.profils.map(p => [p.profil, p.poids_pct, p.n, p.flux_min, p.flux_moyenne, p.flux_max, p.garde_robe, p.dormant, p.budget_mediane, p.pct_occasion, p.duree_ans]));
+    tableau($('#table-profils'), ['Profil', 'Part (%)', 'n', 'Achats min', 'Achats moyenne', 'Achats max', 'Garde-robe', 'Budget médian (€)', 'Occasion (%)'],
+      D.profils.map(p => [p.profil, p.poids_pct, p.n, p.flux_min, p.flux_moyenne, p.flux_max, p.garde_robe, p.budget_mediane, p.pct_occasion]));
 
     const fluxMax = Math.max(...D.sensibilite.flatMap(k => k.groupes.map(g => g.flux_moyenne)));
     $('#graphique-sensibilite').replaceChildren(...D.sensibilite.map(k => {
@@ -1218,8 +1290,7 @@ if (window.top !== window.self) {
         h('p', { classe: 'part', texte: `De ${nb(sc.flux_min)} à ${nb(sc.flux_max)} ; ${sc.profils.map(id => noms[id]).join(' et ')}` }),
         h('dl', {},
           ligne('Garde-robe', `${nb(sc.garde_robe)} pièces`),
-          ligne('Dont dormantes', `${nb(sc.dormant)}`),
-          ligne('Durée de résidence', `${nb(sc.duree_ans)} ans`),
+          ligne('Pièces portées', `${nb(portees)}`),
           ligne('Port de chaque pièce', `${nb(jours, 0)} jours / an`),
           ligne('Ratio climat', `R ≈ ${nb(climat / jours)}`),
           ligne('Budget médian', euros(sc.budget_mediane)),
@@ -1348,9 +1419,8 @@ if (window.top !== window.self) {
       const portees = gr * partPortee;
       $('#vous-ratio').textContent = `R ≈ ${nb(climat * portees / 365, 1)}`;
       $('#vous-portees').textContent = nb(portees, 0);
-      $('#vous-duree').textContent = achats > 0 ? `${nb(gr / achats, 1)} ans` : '–';
       penderie.maj({ portees: Math.min(160, portees), dormantes: Math.max(0, Math.min(160, gr) - Math.round(Math.min(160, portees))), colorier: (i, st) => (st === 'portee' ? '#fff' : null) });
-      $('#penderie-vous').setAttribute('aria-label', `Votre penderie : environ ${nb(portees, 0)} pièces portées et ${nb(gr - portees, 0)} dormantes.`);
+      $('#penderie-vous').setAttribute('aria-label', `Votre penderie : environ ${nb(portees, 0)} pièces portées sur ${nb(gr, 0)}.`);
     }
     champs.forEach(([, c]) => c.addEventListener('input', calculer));
     segments($('#vous-fast-fashion'), [[false, 'Non'], [true, 'Oui']], false, v => { fastFashion = v; calculer(); });
@@ -1426,8 +1496,10 @@ if (window.top !== window.self) {
   }
   const importerCle = brute => crypto.subtle.importKey('raw', b64(brute), 'AES-GCM', true, ['decrypt']);
 
-  async function afficherContenu(paquet, cle) {
-    try { sessionStorage.setItem(CLE_SESSION, versB64(await crypto.subtle.exportKey('raw', cle))); } catch (e) { /* session non mémorisée */ }
+  async function afficherContenu(paquet, cle = null) {
+    if (cle) {
+      try { sessionStorage.setItem(CLE_SESSION, versB64(await crypto.subtle.exportKey('raw', cle))); } catch (e) { /* session non mémorisée */ }
+    }
     const ouvrir = () => {
       const contenu = $('#contenu');
       contenu.innerHTML = paquet.html;
@@ -1488,14 +1560,151 @@ if (window.top !== window.self) {
         message.textContent = 'Mot de passe incorrect. Vérifiez les majuscules et réessayez.';
         bouton.disabled = false;
         champ.select();
-        const carte = $('#sas-carte');
-        carte.classList.remove('secoue');
-        void carte.offsetWidth;
-        carte.classList.add('secoue');
+        secouerCarte();
       }
     });
   }
 
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initialiserSas);
-  else initialiserSas();
+  function secouerCarte() {
+    const carte = $('#sas-carte');
+    carte.classList.remove('secoue');
+    void carte.offsetWidth;
+    carte.classList.add('secoue');
+  }
+
+  /* ========================================================= CONNEXION (version « app ») */
+  // Accès général : un compte partagé dont le mot de passe est donné à tous (ou caché dans le lien #acces=…).
+  // « Connexion administrateur » affiche le champ e-mail pour le compte personnel de Felipe.
+  const MESSAGES = {
+    connexion: 'Connexion…',
+    motDePasseVide: 'Saisissez le mot de passe.',
+    incomplet: 'Saisissez votre adresse e-mail et votre mot de passe.',
+    incorrect: 'Adresse e-mail ou mot de passe incorrect.',
+    tentatives: 'Trop de tentatives. Patientez une minute puis réessayez.',
+    sansAcces: 'Accès refusé : le mot de passe a peut-être changé. Demandez le nouveau à Felipe.',
+    lienPerime: "Ce lien d'accès n'est plus valable. Saisissez le mot de passe.",
+    reseau: 'Connexion impossible. Vérifiez votre connexion internet puis réessayez.',
+  };
+
+  async function initialiserConnexion() {
+    const config = JSON.parse($('#config-supabase').textContent);
+    creerPenderie($('#sas-penderie'), { capacite: 30, hauteur: 60, graine: 12 }).maj({ portees: 16, dormantes: 10 });
+    const formulaire = $('#sas-formulaire'), adresse = $('#adresse'), champ = $('#mot-de-passe');
+    const bouton = $('#sas-bouton'), message = $('#sas-message'), groupeAdresse = $('#groupe-adresse');
+    const boutonAdmin = $('#mode-admin');
+    const dire = (texte, attente = false) => {
+      message.className = 'sas-message' + (attente ? ' attente' : '');
+      message.textContent = texte;
+    };
+    if (!window.supabase) {
+      dire(window.fetch
+        ? "Le site n'a pas fini de se charger. Rechargez la page."
+        : 'Ce navigateur est trop ancien. Ouvrez le site avec une version récente de Chrome, Edge, Firefox ou Safari.');
+      bouton.disabled = true;
+      return;
+    }
+    clientSupabase = window.supabase.createClient(config.url, config.cle, {
+      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: CLE_STOCKAGE },
+    });
+
+    // « ok » : tableau de bord affiché ; « sansAcces » : compte sans invitation ; « session » : session refusée.
+    // Une panne réseau ou un projet Supabase en pause lève une erreur.
+    async function charger() {
+      const { data, error, status } = await clientSupabase.from('contenu')
+        .select('html,donnees').order('version', { ascending: false }).limit(1);
+      if (error) {
+        if (status === 401 || status === 403) {
+          await clientSupabase.auth.signOut({ scope: 'local' }).catch(() => {});
+          return 'session';
+        }
+        throw error;
+      }
+      if (!data.length) {
+        await clientSupabase.auth.signOut({ scope: 'local' }).catch(() => {});
+        return 'sansAcces';
+      }
+      await afficherContenu(data[0]);
+      return 'ok';
+    }
+
+    // Renvoie « ok », « incorrect », « tentatives », « sansAcces » ou « reseau ».
+    async function entrer(email, motDePasse) {
+      try {
+        const { error } = await clientSupabase.auth.signInWithPassword({ email, password: motDePasse });
+        if (!error) {
+          const resultat = await charger();
+          return resultat === 'session' ? 'reseau' : resultat;
+        }
+        if (error.status === 400) return 'incorrect';
+        if (error.status === 429) return 'tentatives';
+        return 'reseau';  // 0, 5xx, projet en pause ou en cours de reprise
+      } catch (e) {
+        return 'reseau';
+      }
+    }
+
+    // Mode « administrateur » : le champ e-mail apparaît ; sinon il contient le compte partagé (caché).
+    let modeAdmin = false;
+    boutonAdmin.addEventListener('click', () => {
+      modeAdmin = !modeAdmin;
+      groupeAdresse.hidden = !modeAdmin;
+      adresse.value = modeAdmin ? '' : COMPTE_GENERAL;
+      boutonAdmin.textContent = modeAdmin ? 'Accès général' : 'Connexion administrateur';
+      dire('');
+      (modeAdmin ? adresse : champ).focus();
+    });
+
+    // 1. Lien direct (#acces=…) : on retire tout de suite le mot de passe de la barre d'adresse.
+    const ancre = location.hash.match(/^#acces=(.+)$/);
+    if (ancre) {
+      history.replaceState(null, '', location.pathname + location.search);
+      let motDePasse = '';
+      try { motDePasse = decodeURIComponent(ancre[1]); } catch (e) { motDePasse = ''; }
+      dire(MESSAGES.connexion, true);
+      const resultat = await entrer(COMPTE_GENERAL, motDePasse);
+      if (resultat === 'ok') return;
+      dire(resultat === 'reseau' || resultat === 'tentatives' ? MESSAGES[resultat] : MESSAGES.lienPerime);
+    } else {
+      // 2. Session déjà ouverte sur cet appareil : on entre directement.
+      let session = null;
+      try { session = (await clientSupabase.auth.getSession()).data.session; } catch (e) { session = null; }
+      if (session) {
+        dire(MESSAGES.connexion, true);
+        try {
+          const resultat = await charger();
+          if (resultat === 'ok') return;
+          dire(resultat === 'sansAcces' ? MESSAGES.sansAcces : '');
+        } catch (e) {
+          dire(MESSAGES.reseau);
+        }
+      }
+    }
+
+    // 3. Formulaire.
+    let echecs = 0;
+    if (matchMedia('(pointer: fine)').matches) champ.focus({ preventScroll: true });
+    formulaire.addEventListener('submit', async e => {
+      e.preventDefault();
+      if (!champ.value || (modeAdmin && !adresse.value.trim())) {
+        return dire(modeAdmin ? MESSAGES.incomplet : MESSAGES.motDePasseVide);
+      }
+      bouton.disabled = true;
+      dire(MESSAGES.connexion, true);
+      const resultat = await entrer(modeAdmin ? adresse.value.trim() : COMPTE_GENERAL, champ.value);
+      if (resultat === 'ok') return;
+      if (resultat === 'incorrect') {
+        echecs += 1;
+        // Un délai qui grandit à chaque échec ralentit les essais au hasard.
+        await new Promise(r => setTimeout(r, Math.min(4000, 300 * 2 ** (echecs - 1))));
+        champ.select();
+        secouerCarte();
+      }
+      dire(MESSAGES[resultat] || MESSAGES.reseau);
+      bouton.disabled = false;
+    });
+  }
+
+  const lancer = () => ($('#coffre') ? initialiserSas() : initialiserConnexion());
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', lancer);
+  else lancer();
 })();

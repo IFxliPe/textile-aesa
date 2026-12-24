@@ -125,6 +125,15 @@ h1, h2, h3 { margin: 0; }
   height: 46px; padding: 0 18px; border: 0; border-radius: 12px; font-weight: 600;
   background: var(--encre); color: var(--carte); transition: transform .15s var(--ressort), opacity .15s;
 }
+.sas-champs { display: grid; gap: 14px; }
+.sas-champs label { margin-bottom: 6px; }
+.sas-champs input { width: 100%; font-size: 16px; } /* 16 px : iOS ne zoome pas sur le champ */
+.sas .sas-lien {
+  height: auto; padding: 0; background: none; color: var(--encre-3); font: inherit; font-weight: 500;
+  text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
+}
+.sas .sas-lien:hover { color: var(--encre-2); }
+.sas-champs button { width: 100%; margin-top: 4px; }
 .sas button:active { transform: scale(.97); }
 .sas button[disabled] { opacity: .65; cursor: progress; }
 .sas-message { min-height: 1.5em; margin-top: 12px !important; font-size: 14px; color: var(--garance-texte); }
@@ -391,6 +400,14 @@ input[type="range"]:active::-webkit-slider-thumb { transform: scale(1.15); }
 .fourchette-pt { position: absolute; top: 50%; left: var(--x, 0%); width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: var(--p1); box-shadow: 0 0 0 2px var(--carte); transition: left .6s var(--ressort); }
 .fourchette-val { position: absolute; top: 50%; left: calc(var(--x, 0%) + 12px); transform: translateY(-50%); font-size: 13px; font-weight: 600; white-space: nowrap; transition: left .6s var(--ressort); }
 
+/* Sexe × âge : deux fourchettes par âge, hommes au-dessus, femmes en dessous. */
+.sexe-age-piste { height: 38px; }
+.sexe-age-rang { position: absolute; left: 0; right: 0; height: 50%; }
+.sexe-age-rang.h { top: 0; }
+.sexe-age-rang.f { top: 50%; }
+.sexe-age-rang .fourchette-seg { top: 50%; height: 6px; margin-top: -3px; background: var(--c); }
+.sexe-age-rang .fourchette-pt { width: 10px; height: 10px; margin: -5px 0 0 -5px; background: var(--c); }
+.sexe-age-rang .fourchette-val { font-size: 12px; left: calc(var(--x, 0%) + 8px); }
 .foret-dimension { margin: 10px 0 0; font-size: 13px; }
 .foret-dimension:first-child { margin-top: 0; }
 .foret-dimension span { color: var(--encre-3); }
