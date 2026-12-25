@@ -690,18 +690,22 @@ input[type="range"]::-moz-range-thumb { transition: transform .15s var(--ressort
 input[type="range"]:hover::-moz-range-thumb { transform: scale(1.18); }
 input[type="range"]:active::-moz-range-thumb { transform: scale(1.28); }
 
-/* Liseré : sur les grandes cartes colorées, seul le bord s'éclaire près de la souris ; le fond ne change pas. */
-/* Le masque ne garde que le contour ; à l'intérieur, un disque de taille fixe est déplacé par transform. */
+/* Lumière de la souris : une lueur douce, dans la teinte de la carte (jamais blanche), et un bord qui s'éclaire. */
+/* Deux calques (« lueur » pour le fond, « reflet » pour le bord) ; dans chacun, un disque de taille fixe déplacé par transform. */
+.lueur, .reflet { position: absolute; inset: -1px; border-radius: inherit; overflow: hidden; pointer-events: none; opacity: 0; }
+.lueur { --lumiere: color-mix(in srgb, var(--garance) 9%, transparent); z-index: 0; }
 .reflet {
-  position: absolute; inset: 0; z-index: 1; padding: 1.5px; border-radius: inherit; overflow: hidden;
-  pointer-events: none; opacity: 0;
+  --lumiere: color-mix(in srgb, var(--garance) 75%, transparent); z-index: 1; padding: 1.5px;
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
   mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
 }
-.reflet i {
-  position: absolute; left: 0; top: 0; width: 440px; height: 440px; margin: -220px 0 0 -220px; will-change: transform;
-  background: radial-gradient(circle closest-side, rgba(255, 255, 255, .6), rgba(255, 255, 255, .22) 50%, rgba(255, 255, 255, 0));
+.heros > .lueur { --lumiere: rgba(255, 160, 110, .5); inset: 0; z-index: -1; }
+.heros-profil > .lueur { --lumiere: color-mix(in srgb, color-mix(in srgb, var(--c) 72%, #fff) 42%, transparent); inset: 0; z-index: -1; }
+:is(.heros, .heros-profil) > .reflet { --lumiere: rgba(255, 255, 255, .75); inset: 0; }
+:is(.lueur, .reflet) > i {
+  position: absolute; left: 0; top: 0; width: 520px; height: 520px; margin: -260px 0 0 -260px; will-change: transform;
+  background: radial-gradient(circle closest-side, var(--lumiere), transparent);
 }
 
 /* Changement de page (app.js, « naviguer ») : seule la zone centrale glisse, dans le sens de la navigation. */
@@ -883,7 +887,7 @@ input[type="range"]:active::-moz-range-thumb { transform: scale(1.28); }
   @page { size: A4 landscape; margin: 10mm; }
   *, *::before, *::after { animation: none !important; transition: none !important; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   :root { --fond: #fff; }
-  header.barre, .onglets, .socle-onglets, .feuille, .regie, .sas, .infobulle, .bulle-info, .bouton-info, .bouton-tout, .lien-carte, .bouton-blanc, .reflet, details.donnees { display: none !important; }
+  header.barre, .onglets, .socle-onglets, .feuille, .regie, .sas, .infobulle, .bulle-info, .bouton-info, .bouton-tout, .lien-carte, .bouton-blanc, .lueur, .reflet, details.donnees { display: none !important; }
   .principal { padding: 0; max-width: none; zoom: .8; }
   .tableau-defile, .formule { overflow: visible; }
   .bento > :is(.carte:has(#graphique-foret), .pile) { grid-column: span 12; }

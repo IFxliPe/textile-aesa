@@ -749,23 +749,28 @@ if (window.top !== window.self) {
     ].forEach(([sel, elements, options]) => lentille($(sel), elements, options));
   }
 
-  /* --------------------------------------------- liseré des grandes cartes */
-  // Le bord des cartes colorées s'éclaire discrètement près de la souris (le fond et le texte ne changent
-  // pas), et le bouton blanc de la carte se laisse un peu attirer par la souris quand elle s'en approche.
+  /* --------------------------------------------- lumière de la souris sur les cartes */
+  // Une lueur douce, dans la teinte de la carte, et le bord qui s'éclaire suivent la souris ; le bouton blanc
+  // des grandes cartes se laisse un peu attirer par la souris quand elle s'en approche.
+  // Les calques d'une carte ne sont créés qu'à son premier survol.
   // Tout passe par transform et opacity : le navigateur déplace des calques sans rien redessiner.
   function reflets() {
-    $$('.heros, .heros-profil').forEach(carte => {
-      const lumiere = h('i');
-      const reflet = h('span', { classe: 'reflet', 'aria-hidden': 'true' }, lumiere);
-      carte.prepend(reflet);
+    $$('.carte').forEach(carte => {
+      let calques = null;
+      const creer = () => {
+        calques = ['lueur', 'reflet'].map(classe => h('span', { classe, 'aria-hidden': 'true' }, h('i')));
+        carte.append(...calques);
+      };
       const bouton = $('.bouton-blanc', carte);
       const X = ressort(.2, 1, .05), Y = ressort(.2, 1, .05), O = ressort(.3);
       const BX = ressort(.35, .7, .05), BY = ressort(.35, .7, .05);
       let actif = false;
       const lancer = boucle(dt => {
         const encore = [X.pas(dt), Y.pas(dt), O.pas(dt), BX.pas(dt), BY.pas(dt)].some(Boolean);
-        lumiere.style.transform = `translate3d(${X.x.toFixed(1)}px,${Y.x.toFixed(1)}px,0)`;
-        reflet.style.opacity = O.x.toFixed(3);
+        calques.forEach(calque => {
+          calque.firstChild.style.transform = `translate3d(${X.x.toFixed(1)}px,${Y.x.toFixed(1)}px,0)`;
+          calque.style.opacity = O.x.toFixed(3);
+        });
         if (bouton) bouton.style.translate = BX.x || BY.x ? `${BX.x.toFixed(2)}px ${BY.x.toFixed(2)}px` : '';
         return encore;
       });
@@ -785,7 +790,10 @@ if (window.top !== window.self) {
       };
       carte.addEventListener('pointerenter', e => {
         actif = e.pointerType === 'mouse' && !mouvementReduit();
-        if (actif) { O.cible = 1; viser(e, true); }
+        if (!actif) return;
+        if (!calques || !calques[0].isConnected) creer();
+        O.cible = 1;
+        viser(e, true);
       });
       carte.addEventListener('pointermove', e => { if (actif) viser(e, false); });
       carte.addEventListener('pointerleave', () => { if (actif) { O.cible = 0; BX.cible = 0; BY.cible = 0; lancer(); } });
