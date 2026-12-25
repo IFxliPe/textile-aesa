@@ -691,11 +691,12 @@ input[type="range"]:hover::-moz-range-thumb { transform: scale(1.18); }
 input[type="range"]:active::-moz-range-thumb { transform: scale(1.28); }
 
 /* Lumière de la souris : une petite lueur à peine visible, dans la teinte de la carte (jamais blanche), et un bord qui s'éclaire. */
+/* --teinte : la couleur du profil affiché (pages Profils et Et vous ?, posée par app.js) ; ailleurs, le bleu des graphiques. */
 /* Deux calques (« lueur » pour le fond, « reflet » pour le bord) ; dans chacun, un disque de taille fixe déplacé par transform. */
 .lueur, .reflet { position: absolute; inset: -1px; border-radius: inherit; overflow: hidden; pointer-events: none; opacity: 0; }
-.lueur { --lumiere: color-mix(in srgb, var(--garance) 7%, transparent); z-index: 0; }
+.lueur { --lumiere: color-mix(in srgb, var(--teinte, var(--p1)) 8%, transparent); z-index: 0; }
 .reflet {
-  --lumiere: color-mix(in srgb, var(--garance) 55%, transparent); z-index: 1; padding: 1.5px;
+  --lumiere: color-mix(in srgb, var(--teinte, var(--p1)) 55%, transparent); z-index: 1; padding: 1.5px;
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
   mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);

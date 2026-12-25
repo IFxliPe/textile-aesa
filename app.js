@@ -1355,6 +1355,7 @@ if (window.top !== window.self) {
       const p = P[id], rang = ids.indexOf(id) + 1, ic = D.bootstrap[id];
       boutons.forEach((b, i) => b.setAttribute('aria-pressed', String(ids[i] === id)));
       heros.style.setProperty('--c', COULEURS[id]);
+      $('#vue-profils').style.setProperty('--teinte', COULEURS[id]);
       heros.style.setProperty('--eclat', eclat(COULEURS[id]));
       $('#profil-badge').replaceChildren(ico(p.icone), `Profil ${rang} sur ${D.profils.length}`);
       $('#profil-part').textContent = `${pct(p.poids_pct, 0)} des Français, n = ${nb(p.n, 0)}`;
@@ -1621,6 +1622,7 @@ if (window.top !== window.self) {
       }
       const p = meilleur.p;
       heros.style.setProperty('--c', COULEURS[p.id]);
+      $('#vue-vous').style.setProperty('--teinte', COULEURS[p.id]);
       heros.style.setProperty('--eclat', eclat(COULEURS[p.id]));
       $('#vous-profil').textContent = p.profil;
       $('#vous-explication').textContent = `${p.traits} Ce profil achète en moyenne ${nb(p.flux_moyenne)} pièces par an et en possède ${nb(p.garde_robe, 0)}.`;
