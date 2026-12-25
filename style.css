@@ -690,12 +690,18 @@ input[type="range"]::-moz-range-thumb { transition: transform .15s var(--ressort
 input[type="range"]:hover::-moz-range-thumb { transform: scale(1.18); }
 input[type="range"]:active::-moz-range-thumb { transform: scale(1.28); }
 
-/* Reflet : une lumière douce qui suit la souris sur les grandes cartes colorées. */
-/* Un disque de lumière de taille fixe, déplacé par transform (aucun redessin pendant le mouvement). */
+/* Liseré : sur les grandes cartes colorées, seul le bord s'éclaire près de la souris ; le fond ne change pas. */
+/* Le masque ne garde que le contour ; à l'intérieur, un disque de taille fixe est déplacé par transform. */
 .reflet {
-  position: absolute; left: 0; top: 0; z-index: -1; width: 760px; height: 760px; margin: -380px 0 0 -380px;
-  pointer-events: none; opacity: 0; will-change: transform, opacity;
-  background: radial-gradient(circle closest-side, rgba(255, 255, 255, .3), rgba(255, 255, 255, .1) 45%, rgba(255, 255, 255, 0));
+  position: absolute; inset: 0; z-index: 1; padding: 1.5px; border-radius: inherit; overflow: hidden;
+  pointer-events: none; opacity: 0;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+.reflet i {
+  position: absolute; left: 0; top: 0; width: 440px; height: 440px; margin: -220px 0 0 -220px; will-change: transform;
+  background: radial-gradient(circle closest-side, rgba(255, 255, 255, .6), rgba(255, 255, 255, .22) 50%, rgba(255, 255, 255, 0));
 }
 
 /* Changement de page (app.js, « naviguer ») : seule la zone centrale glisse, dans le sens de la navigation. */
