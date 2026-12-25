@@ -690,22 +690,22 @@ input[type="range"]::-moz-range-thumb { transition: transform .15s var(--ressort
 input[type="range"]:hover::-moz-range-thumb { transform: scale(1.18); }
 input[type="range"]:active::-moz-range-thumb { transform: scale(1.28); }
 
-/* Lumière de la souris : une lueur douce, dans la teinte de la carte (jamais blanche), et un bord qui s'éclaire. */
+/* Lumière de la souris : une petite lueur à peine visible, dans la teinte de la carte (jamais blanche), et un bord qui s'éclaire. */
 /* Deux calques (« lueur » pour le fond, « reflet » pour le bord) ; dans chacun, un disque de taille fixe déplacé par transform. */
 .lueur, .reflet { position: absolute; inset: -1px; border-radius: inherit; overflow: hidden; pointer-events: none; opacity: 0; }
-.lueur { --lumiere: color-mix(in srgb, var(--garance) 9%, transparent); z-index: 0; }
+.lueur { --lumiere: color-mix(in srgb, var(--garance) 7%, transparent); z-index: 0; }
 .reflet {
-  --lumiere: color-mix(in srgb, var(--garance) 75%, transparent); z-index: 1; padding: 1.5px;
+  --lumiere: color-mix(in srgb, var(--garance) 55%, transparent); z-index: 1; padding: 1.5px;
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
   mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
 }
-.heros > .lueur { --lumiere: rgba(255, 160, 110, .5); inset: 0; z-index: -1; }
-.heros-profil > .lueur { --lumiere: color-mix(in srgb, color-mix(in srgb, var(--c) 72%, #fff) 42%, transparent); inset: 0; z-index: -1; }
-:is(.heros, .heros-profil) > .reflet { --lumiere: rgba(255, 255, 255, .75); inset: 0; }
+.heros > .lueur { --lumiere: rgba(255, 160, 110, .34); inset: 0; z-index: -1; }
+.heros-profil > .lueur { --lumiere: color-mix(in srgb, color-mix(in srgb, var(--c) 72%, #fff) 30%, transparent); inset: 0; z-index: -1; }
+:is(.heros, .heros-profil) > .reflet { --lumiere: rgba(255, 255, 255, .5); inset: 0; }
 :is(.lueur, .reflet) > i {
-  position: absolute; left: 0; top: 0; width: 520px; height: 520px; margin: -260px 0 0 -260px; will-change: transform;
-  background: radial-gradient(circle closest-side, var(--lumiere), transparent);
+  position: absolute; left: 0; top: 0; width: 220px; height: 220px; margin: -110px 0 0 -110px; will-change: transform;
+  background: radial-gradient(circle closest-side, var(--lumiere), color-mix(in srgb, var(--lumiere) 55%, transparent) 38%, color-mix(in srgb, var(--lumiere) 15%, transparent) 72%, transparent);
 }
 
 /* Changement de page (app.js, « naviguer ») : seule la zone centrale glisse, dans le sens de la navigation. */
